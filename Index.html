@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>XOIN DRAMA PRO</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root { --bg: #050505; --accent: #ff6d00; --card: #121212; --text: #ffffff; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        
+        .navbar { padding: 15px; background: #000; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1a1a1a; position: sticky; top: 0; z-index: 1000; }
+        .logo { color: var(--accent); font-weight: 900; font-size: 24px; cursor: pointer; user-select: none; }
+
+        /* شريط البحث */
+        .search-container { padding: 10px 15px; background: #000; }
+        .search-input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #333; background: #111; color: white; box-sizing: border-box; outline: none; }
+        .search-input:focus { border-color: var(--accent); }
+
+        .row { padding: 10px 15px; }
+        .posters-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .poster-card { background: var(--card); border-radius: 12px; overflow: hidden; border: 1px solid #222; text-align: center; }
+        .poster-card img { width: 100%; height: 150px; object-fit: cover; }
+        .movie-title { font-size: 11px; padding: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* لوحة التحكم */
+        #admin-panel { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 3000; padding: 20px; box-sizing: border-box; overflow-y: auto; }
+        .admin-input { width: 100%; padding: 14px; margin-bottom: 12px; background: #111; border: 1px solid var(--accent); color: white; border-radius: 10px; box-sizing: border-box; }
+        .file-btn { display: block; background: #222; color: #aaa; padding: 15px; text-align: center; border-radius: 10px; margin-bottom: 12px; border: 1px dashed var(--accent); cursor: pointer; }
+        .admin-btn { width: 100%; padding: 14px; background: var(--accent); color: white; border: none; border-radius: 10px; font-weight: bold; margin-bottom: 10px; }
+
+        /* نافذة الحلقات المطورة */
+        .episodes-overlay { display: none; position: fixed; bottom: 0; width: 100%; background: #0a0a0a; border-top: 2px solid var(--accent); border-radius: 25px 25px 0 0; padding: 25px; z-index: 2000; box-sizing: border-box; }
+        .ep-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 20px; }
+        .ep-item { background: linear-gradient(45deg, #1a1a1a, #222); padding: 18px; text-align: center; border-radius: 12px; border: 1px solid #333; color: white; font-weight: bold; font-size: 14px; }
+        .ep-item:active { transform: scale(0.95); background: var(--accent); }
+        
+        #preview-box { text-align: center; margin-bottom: 15px; display: none; }
+        #preview-box img { width: 100px; height: 130px; border-radius: 8px; border: 1px solid var(--accent); }
+    </style>
+</head>
+<body>
+
+    <div class="navbar">
+        <div class="logo" onclick="handleAdmin()">XOIN</div>
+        <div id="status" style="font-size: 10px; color: #444;">V5.5 PRO</div>
+    </div>
+
+    <div class="search-container">
+        <input type="text" id="searchBar" class="search-input" placeholder="ابحث عن فيلم أو مسلسل..." onkeyup="searchMovies()">
+    </div>
+
+    <div id="admin-panel">
+        <h2 style="color: var(--accent); text-align: center;">إدارة المحتوى</h2>
+        <input type="text" id="m-title" class="admin-input" placeholder="اسم المسلسل">
+        <label class="file-btn">🖼️ اختر صورة البوستر <input type="file" accept="image/*" style="display: none;" onchange="previewImg(this)"></label>
+        <div id="preview-box"><img id="img-render" src=""></div>
+        <textarea id="m-links" class="admin-input" rows="4" placeholder="الروابط (افصل بينها بفاصلة ,)"></textarea>
+        <input type="hidden" id="edit-id" value="-1">
+        <button class="admin-btn" onclick="saveMovie()">حفظ ✅</button>
+        <button class="admin-btn" style="background:#222" onclick="closeAdmin()">رجوع ✖</button>
+    </div>
+
+    <div class="row">
+        <div id="movies-list" class="posters-container"></div>
+    </div>
+
+    <div id="popup" class="episodes-overlay">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h3 id="pop-title" style="color: var(--accent); margin: 0;"></h3>
+            <span onclick="closePopup()" style="cursor:pointer; font-size: 24px;">✖</span>
+        </div>
+        <div class="ep-grid" id="ep-buttons"></div>
+    </div>
+
+    <script>
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+        let movies = JSON.parse(localStorage.getItem('xoin_db')) || [];
+        let currentImgBase64 = "";
+        let isAdmin = false;
+
+        function handleAdmin() {
+            let p = prompt("كلمة السر:");
+            if(p === "1234") {
+                isAdmin = true;
+                document.getElementById('admin-panel').style.display = 'block';
+            }
+        }
+
+        function previewImg(input) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                currentImgBase64 = e.target.result;
+                document.getElementById('img-render').src = currentImgBase64;
+                document.getElementById('preview-box').style.display = 'block';
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+
+        function saveMovie() {
+            let t = document.getElementById('m-title').value;
+            let l = document.getElementById('m-links').value;
+            if(t && l) {
+                movies.push({ title: t, poster: currentImgBase64 || "https://via.placeholder.com/150", links: l.split(',').map(s => s.trim()) });
+                localStorage.setItem('xoin_db', JSON.stringify(movies));
+                render();
+                closeAdmin();
+            }
+        }
+
+        function render(data = movies) {
+            const container = document.getElementById('movies-list');
+            container.innerHTML = '';
+            data.forEach((m, i) => {
+                let d = document.createElement('div');
+                d.className = 'poster-card';
+                d.onclick = () => openMovie(i);
+                d.innerHTML = `<img src="${m.poster}"><div class="movie-title">${m.title}</div>`;
+                container.appendChild(d);
+            });
+        }
+
+        function searchMovies() {
+            let term = document.getElementById('searchBar').value.toLowerCase();
+            let filtered = movies.filter(m => m.title.toLowerCase().includes(term));
+            render(filtered);
+        }
+
+        function openMovie(i) {
+            let m = movies[i];
+            document.getElementById('pop-title').innerText = m.title;
+            let btnBox = document.getElementById('ep-buttons');
+            btnBox.innerHTML = '';
+            m.links.forEach((link, idx) => {
+                let b = document.createElement('div');
+                b.className = 'ep-item';
+                b.innerText = "تشغيل الحلقة " + (idx + 1);
+                b.onclick = () => tg.openLink(link, { try_instant_view: true });
+                btnBox.appendChild(b);
+            });
+            document.getElementById('popup').style.display = 'block';
+        }
+
+        function closeAdmin() { document.getElementById('admin-panel').style.display = 'none'; }
+        function closePopup() { document.getElementById('popup').style.display = 'none'; }
+
+        render();
+    </script>
+</body>
+</html>
